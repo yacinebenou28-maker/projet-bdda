@@ -48,9 +48,8 @@ public class DiskManagerTests {
         lancer("TestPersistancePagesLibres", DiskManagerTests::testPersistancePagesLibres);
         lancer("TestPersistanceSansPageLibre", DiskManagerTests::testPersistanceSansPageLibre);
  
-        // Ré-initialisation d'un même DiskManager
-        lancer("TestReinitAutreDossier", DiskManagerTests::testReinitAutreDossier);
-        lancer("TestReinitAutreTaillePage", DiskManagerTests::testReinitAutreTaillePage);
+        // Init ne doit être acceptée qu'une seule fois
+        lancer("TestInitDeuxFoisEnErreur", DiskManagerTests::testInitDeuxFoisEnErreur);
  
         System.out.println();
         System.out.println(reussis + " test(s) réussi(s), " + echoues + " échoué(s).");
@@ -65,7 +64,7 @@ public class DiskManagerTests {
     // ------------------------------------------------------------------
  
     /** Init sur un dossier vide, puis une première allocation. */
-    private static void testInitDossierVide(File dossier) {
+    private static void testInitDossierVide(File dossier) throws Exception {
         DiskManager dm = nouveauDM(dossier, 4);
  
         IPageId p = dm.AllocPage();
@@ -74,7 +73,7 @@ public class DiskManagerTests {
     }
  
     /** Deux allocations successives ne doivent jamais renvoyer la même page. */
-    private static void testAllocNumerosDistincts(File dossier) {
+    private static void testAllocNumerosDistincts(File dossier) throws Exception {
         DiskManager dm = nouveauDM(dossier, 4);
  
         Set<Integer> numeros = new HashSet<>();
@@ -92,7 +91,7 @@ public class DiskManagerTests {
     // ------------------------------------------------------------------
  
     /** Une page tout juste allouée doit être lisible et ne contenir que des 0. */
-    private static void testPageNeuveRemplieDeZeros(File dossier) {
+    private static void testPageNeuveRemplieDeZeros(File dossier) throws Exception {
         int pageSize = 8;
         DiskManager dm = nouveauDM(dossier, pageSize);
  
@@ -104,22 +103,22 @@ public class DiskManagerTests {
     }
  
     /** On écrit puis on relit : on doit retrouver ce qu'on a écrit. */
-    private static void testEcritureLecture(File dossier) {
+    private static void testEcritureLecture(File dossier) throws Exception {
         verifierAllerRetour(dossier, 4);
     }
  
     /** Même chose avec des pages d'un seul octet. */
-    private static void testEcritureLecturePageSize1(File dossier) {
+    private static void testEcritureLecturePageSize1(File dossier) throws Exception {
         verifierAllerRetour(dossier, 1);
     }
  
     /** Même chose avec une taille de page « réaliste ». */
-    private static void testEcritureLectureGrandePage(File dossier) {
+    private static void testEcritureLectureGrandePage(File dossier) throws Exception {
         verifierAllerRetour(dossier, 4096);
     }
  
     /** Écrire dans une page ne doit pas modifier les autres pages. */
-    private static void testPlusieursPagesIndependantes(File dossier) {
+    private static void testPlusieursPagesIndependantes(File dossier) throws Exception {
         int pageSize = 4;
         int nbPages = 5;
         DiskManager dm = nouveauDM(dossier, pageSize);
@@ -139,7 +138,7 @@ public class DiskManagerTests {
     }
  
     /** Une seconde écriture sur la même page remplace la première. */
-    private static void testEcraserUnePage(File dossier) {
+    private static void testEcraserUnePage(File dossier) throws Exception {
         int pageSize = 4;
         DiskManager dm = nouveauDM(dossier, pageSize);
  
@@ -160,7 +159,7 @@ public class DiskManagerTests {
      * Après ReadPage, le buffer doit être « prêt à lire » : position = 0 et
      * pageSize octets restants (le DiskManager fait un flip()).
      */
-    private static void testBufferPretALireApresReadPage(File dossier) {
+    private static void testBufferPretALireApresReadPage(File dossier) throws Exception {
         int pageSize = 4;
         DiskManager dm = nouveauDM(dossier, pageSize);
  
@@ -179,7 +178,7 @@ public class DiskManagerTests {
     // ------------------------------------------------------------------
  
     /** Une page désallouée doit être réutilisée à l'allocation suivante. */
-    private static void testDeallocPuisAlloc(File dossier) {
+    private static void testDeallocPuisAlloc(File dossier) throws Exception {
         DiskManager dm = nouveauDM(dossier, 4);
  
         IPageId p0 = dm.AllocPage();
@@ -200,7 +199,7 @@ public class DiskManagerTests {
     }
  
     /** Plusieurs pages libres : toutes doivent être réutilisées avant d'en créer de nouvelles. */
-    private static void testDeallocPlusieursPages(File dossier) {
+    private static void testDeallocPlusieursPages(File dossier) throws Exception {
         DiskManager dm = nouveauDM(dossier, 4);
  
         IPageId[] pages = new IPageId[4];
@@ -232,31 +231,39 @@ public class DiskManagerTests {
     }
  
     /**
-     * Désallouer deux fois la même page ne doit pas la rendre allouable deux fois
-     * (sinon deux couches du SGBD partageraient la même page !).
+     * Désallouer deux fois la même page doit sortir en erreur et ne doit pas
+     * la rendre allouable deux fois (sinon deux couches du SGBD partageraient
+     * la même page !).
      */
-    private static void testDeallocDeuxFoisLaMemePage(File dossier) {
+    private static void testDeallocDeuxFoisLaMemePage(File dossier) throws Exception {
         DiskManager dm = nouveauDM(dossier, 4);
- 
+
         dm.AllocPage();
         IPageId p1 = dm.AllocPage();
         dm.AllocPage();
- 
+
         dm.DeallocPage(p1);
-        dm.DeallocPage(p1);
- 
+
+        boolean erreur = false;
+        try {
+            dm.DeallocPage(p1);
+        } catch (DiskManagerException e) {
+            erreur = true;
+        }
+        verifier(erreur, "Le second DeallocPage sur la même page aurait dû lever une DiskManagerException");
+
         int a = numero(dm.AllocPage());
         int b = numero(dm.AllocPage());
- 
+
         verifier(a != b, "La même page n°" + a + " a été allouée deux fois de suite");
     }
- 
+
     // ------------------------------------------------------------------
     // Tests : persistance (Save, puis nouveau DiskManager + Init)
     // ------------------------------------------------------------------
  
     /** Après Save, le dossier de travail doit contenir quelque chose. */
-    private static void testSaveCreeDesFichiers(File dossier) {
+    private static void testSaveCreeDesFichiers(File dossier) throws Exception {
         DiskManager dm = nouveauDM(dossier, 4);
  
         dm.AllocPage();
@@ -268,7 +275,7 @@ public class DiskManagerTests {
     }
  
     /** Le contenu des pages doit survivre à un « redémarrage » du SGBD. */
-    private static void testPersistanceDonnees(File dossier) {
+    private static void testPersistanceDonnees(File dossier) throws Exception {
         int pageSize = 4;
  
         DiskManager dm1 = nouveauDM(dossier, pageSize);
@@ -286,7 +293,7 @@ public class DiskManagerTests {
     }
  
     /** La liste des pages libres doit elle aussi survivre au redémarrage. */
-    private static void testPersistancePagesLibres(File dossier) {
+    private static void testPersistancePagesLibres(File dossier) throws Exception {
         int pageSize = 4;
  
         DiskManager dm1 = nouveauDM(dossier, pageSize);
@@ -310,7 +317,7 @@ public class DiskManagerTests {
     }
  
     /** Cas limite : Save avec une liste de pages libres vide, puis redémarrage. */
-    private static void testPersistanceSansPageLibre(File dossier) {
+    private static void testPersistanceSansPageLibre(File dossier) throws Exception {
         int pageSize = 4;
  
         DiskManager dm1 = nouveauDM(dossier, pageSize);
@@ -329,66 +336,34 @@ public class DiskManagerTests {
     }
  
     // ------------------------------------------------------------------
-    // Tests : Init rappelée sur un DiskManager déjà utilisé
+    // Tests : Init appelée plusieurs fois
     // ------------------------------------------------------------------
- 
-    /**
-     * Si un DiskManager est rattaché à un autre dossier, ses anciennes données
-     * (pages libres, etc.) ne doivent pas « fuiter » dans le nouveau dossier.
-     */
-    private static void testReinitAutreDossier(File dossier) {
-        int pageSize = 4;
+
+    /** Un second appel à Init sur le même DiskManager doit lever une exception. */
+    private static void testInitDeuxFoisEnErreur(File dossier) throws Exception {
         File dossierA = new File(dossier, "A");
         File dossierB = new File(dossier, "B");
-        File dossierRef = new File(dossier, "Ref");
- 
-        // Dossier A : on alloue 3 pages et on en libère une (qui contient des données)
-        DiskManager dm = nouveauDM(dossierA, pageSize);
-        dm.AllocPage();
-        dm.AllocPage();
-        IPageId p2 = dm.AllocPage();
-        ecrire(dm, p2, contenu(pageSize, 9));
-        dm.DeallocPage(p2);
- 
-        // Même objet, on le rattache au dossier B (vide)
-        dm.Init(dossierB.getAbsolutePath(), pageSize);
- 
-        // Référence : ce que donne un DiskManager tout neuf sur un dossier vide
-        int numeroAttendu = numero(nouveauDM(dossierRef, pageSize).AllocPage());
- 
-        IPageId p = dm.AllocPage();
-        verifierEgal(numeroAttendu, numero(p),
-                "Après Init sur un dossier vide, la 1ère allocation doit se comporter "
-                        + "comme sur un DiskManager neuf (les pages libres de l'ancien dossier "
-                        + "doivent être oubliées)");
- 
-        verifierContenu(new byte[pageSize], lire(dm, p, pageSize),
-                "Contenu de la page allouée dans le nouveau dossier");
-    }
- 
-    /** Si on ré-initialise avec une autre taille de page, c'est la nouvelle qui doit s'appliquer. */
-    private static void testReinitAutreTaillePage(File dossier) {
-        File dossierA = new File(dossier, "A");
-        File dossierB = new File(dossier, "B");
- 
+
         DiskManager dm = nouveauDM(dossierA, 4);
-        IPageId pA = dm.AllocPage();
-        ecrire(dm, pA, contenu(4, 1));
- 
-        dm.Init(dossierB.getAbsolutePath(), 8);
- 
-        IPageId pB = dm.AllocPage();
-        ecrire(dm, pB, contenu(8, 2));
- 
-        verifierContenu(contenu(8, 2), lire(dm, pB, 8),
-                "Page de 8 octets après ré-initialisation");
+
+        boolean erreur = false;
+        try {
+            dm.Init(dossierB.getAbsolutePath(), 4);
+        } catch (DiskManagerException e) {
+            erreur = true;
+        }
+        verifier(erreur, "Le second appel à Init aurait dû lever une DiskManagerException");
+
+        // Le DiskManager doit rester utilisable sur son dossier d'origine
+        IPageId p = dm.AllocPage();
+        verifier(p != null, "AllocPage doit toujours fonctionner après un second Init refusé");
     }
- 
+
     // ------------------------------------------------------------------
     // Test générique réutilisé avec plusieurs tailles de page
     // ------------------------------------------------------------------
  
-    private static void verifierAllerRetour(File dossier, int pageSize) {
+    private static void verifierAllerRetour(File dossier, int pageSize) throws Exception {
         DiskManager dm = nouveauDM(dossier, pageSize);
  
         IPageId p = dm.AllocPage();
@@ -398,9 +373,9 @@ public class DiskManagerTests {
 
         byte[] lu = lire(dm, p, pageSize);
 
-        // Affichage du contenu écrit puis relu ...         
-        System.out.println("          écrit : " + apercu(ecrit));   
-        System.out.println("          lu    : " + apercu(lu));     
+        // Affichage du contenu écrit puis relu ...
+        System.out.println("          écrit : " + apercu(ecrit));
+        System.out.println("          lu    : " + apercu(lu));
  
         verifierContenu(ecrit, lire(dm, p, pageSize), "Contenu relu (pageSize = " + pageSize + ")");
     }
@@ -410,7 +385,7 @@ public class DiskManagerTests {
     // ------------------------------------------------------------------
  
     /** Crée un DiskManager et l'initialise sur le dossier donné. */
-    private static DiskManager nouveauDM(File dossier, int pageSize) {
+    private static DiskManager nouveauDM(File dossier, int pageSize) throws Exception {
         DiskManager dm = new DiskManager();
         dm.Init(dossier.getAbsolutePath(), pageSize);
         return dm;
@@ -422,12 +397,12 @@ public class DiskManagerTests {
     }
  
     /** Écrit un tableau d'octets dans une page (le buffer est prêt à lire : position = 0). */
-    private static void ecrire(DiskManager dm, IPageId p, byte[] donnees) {
+    private static void ecrire(DiskManager dm, IPageId p, byte[] donnees) throws Exception {
         dm.WritePage(p, ByteBuffer.wrap(donnees));
     }
  
     /** Lit une page et renvoie son contenu (on crée un buffer neuf à chaque lecture). */
-    private static byte[] lire(DiskManager dm, IPageId p, int pageSize) {
+    private static byte[] lire(DiskManager dm, IPageId p, int pageSize) throws Exception {
         ByteBuffer buffer = ByteBuffer.allocate(pageSize);
         dm.ReadPage(p, buffer);
  

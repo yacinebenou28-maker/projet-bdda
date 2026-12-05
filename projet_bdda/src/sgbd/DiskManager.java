@@ -272,12 +272,6 @@ public class DiskManager implements IDiskManager {
             throws DiskManagerException {
         checkPage(ipid, buffer);
 
-        if (buffer.remaining() < pageSize) {
-            throw new DiskManagerException(
-                "Le buffer ne contient pas assez de données pour une page"
-            );
-        }
-
         PageId pageId = (PageId) ipid;
 
         try {
@@ -286,8 +280,12 @@ public class DiskManager implements IDiskManager {
 
             file.seek(position);
 
-            // Copie des données du buffer sans modifier sa position
+            // On lit les pageSize premiers octets du buffer, depuis son début,
+            // que le buffer ait été "flip" ou non par l'appelant.
+            // duplicate() garde intacts la position et la limite du buffer d'origine.
             ByteBuffer copy = buffer.duplicate();
+            copy.clear();
+
             byte[] data = new byte[pageSize];
             copy.get(data);
 
